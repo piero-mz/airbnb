@@ -1,0 +1,25 @@
+# Binarios y compilados
+obj/
+*.o
+*.exe
+*.out
+airbnb_avance1
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.cache/
+
+# Resultados generados
+results/*.csv
+results/*.json
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Archivos clangd
+compile_commands.json
+.clangd/
