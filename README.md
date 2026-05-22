@@ -1,6 +1,6 @@
 # Sistema de Análisis Airbnb — Avance 1
 
-Proyecto del curso **Estructura de Datos Avanzado** (USIL).
+Proyecto del curso **Programación competitiva** (USIL).
 
 ## Módulos implementados
 
