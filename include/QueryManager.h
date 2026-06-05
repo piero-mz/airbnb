@@ -7,6 +7,8 @@
 #include "HashIndex.h"
 #include "ProbabilisticSampler.h"
 #include "MetricsCollector.h"
+#include "GraphEngine.h"
+#include "RangeEngine.h"
 #include <memory>
 
 class QueryManager {
@@ -31,6 +33,15 @@ public:
                               const std::vector<int>& sampleSizes);
     void runMonteCarloBenchmark(const std::string& fieldName,
                                  const std::vector<int>& sampleSizes);
+
+    // --- M4: Grafos ---
+    void runProximityGraphBenchmark(const std::vector<int>& sizes);
+    void runNeighbourhoodGraphBenchmark();
+    void runDFSTarjanBenchmark();
+
+    // --- M5: Rangos ---
+    void runRangeBenchmark(const std::string& field, int numQueries);
+    void runCalendarRangeBenchmark(int numOps);
 };
 
 #endif

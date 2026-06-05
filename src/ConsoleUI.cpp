@@ -30,14 +30,16 @@ std::string ConsoleUI::readString(const std::string& prompt) {
 
 void ConsoleUI::showMainMenu() const {
     std::cout << "\n========================================\n";
-    std::cout << " SISTEMA DE ANALISIS AIRBNB - Avance 1\n";
+    std::cout << " SISTEMA DE ANALISIS AIRBNB - Avance 2\n";
     std::cout << "========================================\n";
-    std::cout << " 1. Cargar / generar dataset (elegir ciudad)\n";
+    std::cout << " 1. Cargar dataset (elegir ciudad)\n";
     std::cout << " 2. Ejecutar Modulo M1 (Ordenamiento y Ranking)\n";
     std::cout << " 3. Ejecutar Modulo M2 (Busqueda Textual)\n";
     std::cout << " 4. Ejecutar Modulo M3 (Muestreo Probabilistico)\n";
-    std::cout << " 5. Ver resumen de metricas recolectadas\n";
-    std::cout << " 6. Exportar metricas (CSV / JSON)\n";
+    std::cout << " 5. Ejecutar Modulo M4 (Busqueda en Grafos)\n";
+    std::cout << " 6. Ejecutar Modulo M5 (Busqueda por Rangos)\n";
+    std::cout << " 7. Ver resumen de metricas recolectadas\n";
+    std::cout << " 8. Exportar metricas (CSV / JSON)\n";
     std::cout << " 0. Salir\n";
     std::cout << "----------------------------------------\n";
 }
@@ -76,68 +78,59 @@ void ConsoleUI::showM3Menu() const {
 }
 
 void ConsoleUI::loadCityData() {
-    std::cout << "\n--- Tipo de datos ---\n";
-    std::cout << " 1. Datos REALES desde CSV (carpeta data/)\n";
-    std::cout << " 2. Datos SIMULADOS (generador interno)\n";
-    std::cout << " 0. Cancelar\n";
-    int tipo = readInt("Opcion: ", 0, 2);
-    if (tipo == 0) return;
-
     showCityMenu();
     int op = readInt("Opcion: ", 0, 4);
     if (op == 0) return;
 
-    City city;
     std::string folder;
-    int nListings = 1000;
     switch (op) {
-        case 1: city = City::BUENOS_AIRES;   folder = "buenos_aires";    nListings = 27000; break;
-        case 2: city = City::LONDRES;        folder = "londres";         nListings = 50000; break;
-        case 3: city = City::PARIS;          folder = "paris";           nListings = 50000; break;
-        case 4: city = City::RIO_DE_JANEIRO; folder = "rio_de_janeiro";  nListings = 43000; break;
+        case 1: folder = "buenos_aires";   break;
+        case 2: folder = "londres";        break;
+        case 3: folder = "paris";          break;
+        case 4: folder = "rio_de_janeiro"; break;
         default: return;
     }
 
-    if (tipo == 1) {
-        // Datos reales
-        std::string base = "data/" + folder + "/";
-        std::cout << "\nCargando datasets reales desde: " << base << "\n";
+    std::string base = "data/" + folder + "/";
+    std::cout << "\nCargando datasets desde: " << base << "\n";
 
-        bool okListings = loader.loadListingsFromCSV(base + "listings.csv");
-        if (!okListings) {
-            std::cout << "No se encontro " << base << "listings.csv\n";
-            std::cout << "Coloque los archivos descargados de Inside Airbnb en esa carpeta.\n";
-            return;
-        }
-
-        // Intentar cargar el detallado para enriquecer (description, amenities, rating)
-        std::string detailed = base + "listings_detailed.csv";
-        std::ifstream test(detailed);
-        if (test.good()) {
-            test.close();
-            std::cout << "Enriqueciendo con listings_detailed.csv...\n";
-            loader.loadListingsDetailedCSV(detailed);
-        }
-
-        // Reviews
-        std::string reviewsPath = base + "reviews.csv";
-        std::ifstream testR(reviewsPath);
-        if (testR.good()) {
-            testR.close();
-            std::cout << "Cargando reviews (esto puede tardar)...\n";
-            loader.loadReviewsFromCSV(reviewsPath);
-        } else {
-            std::cout << "No se encontro reviews.csv (se continua sin reviews).\n";
-        }
-
-        loader.printSummary();
-    } else {
-        // Datos simulados
-        std::cout << "\nGenerando datos simulados...\n";
-        int nRevPerListing = 3;
-        loader.generateSimulatedData(city, nListings, nRevPerListing);
-        loader.printSummary();
+    bool okListings = loader.loadListingsFromCSV(base + "listings.csv");
+    if (!okListings) {
+        std::cout << "No se encontro " << base << "listings.csv\n";
+        std::cout << "Coloque los archivos descargados de Inside Airbnb en esa carpeta.\n";
+        return;
     }
+
+    // Enriquecer con listings_detailed si existe (description, amenities, rating)
+    std::string detailed = base + "listings_detailed.csv";
+    std::ifstream test(detailed);
+    if (test.good()) {
+        test.close();
+        std::cout << "Enriqueciendo con listings_detailed.csv...\n";
+        loader.loadListingsDetailedCSV(detailed);
+    }
+
+    // Reviews
+    std::string reviewsPath = base + "reviews.csv";
+    std::ifstream testR(reviewsPath);
+    if (testR.good()) {
+        testR.close();
+        std::cout << "Cargando reviews (esto puede tardar)...\n";
+        loader.loadReviewsFromCSV(reviewsPath);
+    } else {
+        std::cout << "No se encontro reviews.csv (se continua sin reviews).\n";
+    }
+
+    // Calendar (opcional, carga hasta 1M filas para no saturar RAM)
+    std::string calPath = base + "calendar.csv";
+    std::ifstream testC(calPath);
+    if (testC.good()) {
+        testC.close();
+        std::cout << "Cargando calendar (1M registros)...\n";
+        loader.loadCalendarFromCSV(calPath, 1000000);
+    }
+
+    loader.printSummary();
 }
 
 void ConsoleUI::runModuleM1() {
@@ -231,6 +224,64 @@ void ConsoleUI::showMetrics() {
     metrics.printAll();
 }
 
+void ConsoleUI::showM4Menu() const {
+    std::cout << "\n--- Modulo M4: Busqueda en Grafos ---\n";
+    std::cout << " 1. Grafo de proximidad: Dijkstra / Bellman-Ford / Floyd-Warshall\n";
+    std::cout << " 2. Grafo de barrios: MST (Kruskal / Prim / Boruvka)\n";
+    std::cout << " 3. DFS + Tarjan (puntos de articulacion)\n";
+    std::cout << " 0. Volver\n";
+}
+
+void ConsoleUI::showM5Menu() const {
+    std::cout << "\n--- Modulo M5: Busqueda por Rangos ---\n";
+    std::cout << " 1. Rangos en listings (Segment Tree / Fenwick / AVL / BinSearch)\n";
+    std::cout << " 2. Rangos en calendario con actualizaciones dinamicas\n";
+    std::cout << " 0. Volver\n";
+}
+
+void ConsoleUI::runModuleM4() {
+    if (loader.getListings().empty()) {
+        std::cout << "Primero cargue un dataset.\n"; return;
+    }
+    showM4Menu();
+    int op = readInt("Opcion: ", 0, 3);
+    if (op == 0) return;
+    if      (op == 1) manager.runProximityGraphBenchmark({500, 5000, 27000});
+    else if (op == 2) manager.runNeighbourhoodGraphBenchmark();
+    else if (op == 3) manager.runDFSTarjanBenchmark();
+}
+
+void ConsoleUI::runModuleM5() {
+    if (loader.getListings().empty()) {
+        std::cout << "Primero cargue un dataset.\n"; return;
+    }
+    showM5Menu();
+    int op = readInt("Opcion: ", 0, 2);
+    if (op == 0) return;
+
+    if (op == 1) {
+        std::cout << "\nCampo:\n 1.availability  2.reviews  3.minimum_nights  4.rating\n";
+        int f = readInt("Opcion: ", 1, 4);
+        std::string field;
+        if (f == 1)      field = "availability";
+        else if (f == 2) field = "reviews";
+        else if (f == 3) field = "minimum_nights";
+        else             field = "rating";
+        int nQ = readInt("Numero de consultas (100-10000): ", 100, 10000);
+        manager.runRangeBenchmark(field, nQ);
+    } else if (op == 2) {
+        if (loader.getCalendar().empty()) {
+            std::cout << "Cargando calendar (puede tardar, 1M registros)...\n";
+            loader.loadCalendarFromCSV("data/buenos_aires/calendar.csv", 1000000);
+        }
+        if (loader.getCalendar().empty()) {
+            std::cout << "No se pudo cargar el calendario.\n"; return;
+        }
+        int nOps = readInt("Numero de operaciones mixtas (100-10000): ", 100, 10000);
+        manager.runCalendarRangeBenchmark(nOps);
+    }
+}
+
 void ConsoleUI::exportResults() {
     std::cout << "\n--- Exportar metricas ---\n";
     std::cout << " 1. CSV\n 2. JSON\n 3. Ambos\n 0. Cancelar\n";
@@ -243,14 +294,16 @@ void ConsoleUI::exportResults() {
 void ConsoleUI::run() {
     while (true) {
         showMainMenu();
-        int op = readInt("Opcion: ", 0, 6);
+        int op = readInt("Opcion: ", 0, 8);
         switch (op) {
-            case 1: loadCityData(); break;
-            case 2: runModuleM1();  break;
-            case 3: runModuleM2();  break;
-            case 4: runModuleM3();  break;
-            case 5: showMetrics();  break;
-            case 6: exportResults(); break;
+            case 1: loadCityData();   break;
+            case 2: runModuleM1();    break;
+            case 3: runModuleM2();    break;
+            case 4: runModuleM3();    break;
+            case 5: runModuleM4();    break;
+            case 6: runModuleM5();    break;
+            case 7: showMetrics();    break;
+            case 8: exportResults();  break;
             case 0:
                 std::cout << "\nFin del programa. Hasta luego.\n";
                 return;

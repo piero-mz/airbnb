@@ -17,12 +17,16 @@ private:
     void showM1Menu() const;
     void showM2Menu() const;
     void showM3Menu() const;
+    void showM4Menu() const;
+    void showM5Menu() const;
 
     // Acciones
     void loadCityData();
     void runModuleM1();
     void runModuleM2();
     void runModuleM3();
+    void runModuleM4();
+    void runModuleM5();
     void exportResults();
     void showMetrics();
 

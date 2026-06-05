@@ -5,6 +5,7 @@
 #include <string>
 #include "Listing.h"
 #include "Review.h"
+#include "CalendarEntry.h"
 
 enum class City {
     BUENOS_AIRES,
@@ -17,6 +18,7 @@ class DataLoader {
 private:
     std::vector<Listing> listings;
     std::vector<Review> reviews;
+    std::vector<CalendarEntry> calendar;
     City currentCity;
 
     // Helpers
@@ -32,13 +34,12 @@ public:
     bool loadListingsFromCSV(const std::string& filepath);
     bool loadListingsDetailedCSV(const std::string& filepath);
     bool loadReviewsFromCSV(const std::string& filepath);
-
-    // Generador de datos simulados realistas por ciudad
-    void generateSimulatedData(City city, int numListings, int numReviewsPerListing);
+    bool loadCalendarFromCSV(const std::string& filepath, int maxRows = 0);
 
     // Getters
     const std::vector<Listing>& getListings() const { return listings; }
     const std::vector<Review>& getReviews() const { return reviews; }
+    const std::vector<CalendarEntry>& getCalendar() const { return calendar; }
     std::vector<Listing>& getListingsMutable() { return listings; }
     std::vector<Review>& getReviewsMutable() { return reviews; }
 

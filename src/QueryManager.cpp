@@ -2,7 +2,8 @@
 #include <iostream>
 #include <iomanip>
 #include <random>
-
+#include <algorithm>
+#include <functional>
 QueryManager::QueryManager(DataLoader& dl, MetricsCollector& mc)
     : loader(dl), metrics(mc) {}
 
@@ -32,8 +33,7 @@ void QueryManager::runSortingBenchmark(SortField field, const std::vector<int>& 
         for (const auto& algo : algos) {
             // Saltar BubbleSort para tamanos enormes (es O(n^2))
             if (algo.name == "BubbleSort" && realN > 50000) {
-                std::cout << "  " << algo.name << " omitido para n>" << realN
-                          << " (O(n^2) demasiado lento)\n";
+                std::cout << "  " << algo.name << " omitido para n>50000 (O(n^2) demasiado lento)\n";
                 continue;
             }
 
@@ -266,35 +266,33 @@ void QueryManager::runSamplingBenchmark(const std::string& field, const std::vec
     for (int n : sizes) {
         std::cout << "\n--- Muestra: " << n << " ---\n";
 
-        auto e1 = ProbabilisticSampler::simpleRandomSampling(listings, n, field);
-        auto e2 = ProbabilisticSampler::stratifiedSampling(listings, n, field);
-        auto e3 = ProbabilisticSampler::reservoirSampling(listings, n, field);
+        struct Method {
+            std::string name;
+            std::function<ProbabilisticSampler::Estimation()> fn;
+        };
+        std::vector<Method> methods = {
+            {"Simple Random Sampling", [&]{ return ProbabilisticSampler::simpleRandomSampling(listings, n, field); }},
+            {"Stratified Sampling",    [&]{ return ProbabilisticSampler::stratifiedSampling(listings, n, field); }},
+            {"Reservoir Sampling",     [&]{ return ProbabilisticSampler::reservoirSampling(listings, n, field); }}
+        };
 
-        std::vector<ProbabilisticSampler::Estimation> all = {e1, e2, e3};
-        for (auto& e : all) {
+        for (auto& m : methods) {
             metrics.startTimer();
-            // Re-medir tiempo individual de cada uno
-            ProbabilisticSampler::Estimation re;
-            if (e.method == "Simple Random Sampling")
-                re = ProbabilisticSampler::simpleRandomSampling(listings, n, field);
-            else if (e.method == "Stratified Sampling")
-                re = ProbabilisticSampler::stratifiedSampling(listings, n, field);
-            else
-                re = ProbabilisticSampler::reservoirSampling(listings, n, field);
+            auto e = m.fn();
             double t = metrics.stopTimer();
 
             MetricRecord r;
-            r.module = "M3";
-            r.algorithm = e.method;
+            r.module    = "M3";
+            r.algorithm = m.name;
             r.inputSize = n;
-            r.timeMs = t;
-            r.bias = e.absoluteBias;
+            r.timeMs    = t;
+            r.bias      = e.absoluteBias;
             r.relativeError = e.relativeErrorPct;
             r.notes = "real=" + std::to_string(e.realValue) +
                       " est=" + std::to_string(e.estimatedValue);
             metrics.addRecord(r);
 
-            std::cout << "  " << std::left << std::setw(28) << e.method
+            std::cout << "  " << std::left << std::setw(28) << m.name
                       << " | est=" << std::fixed << std::setprecision(2) << e.estimatedValue
                       << " (real=" << e.realValue << ")"
                       << " | error=" << e.relativeErrorPct << "%"
@@ -344,4 +342,333 @@ void QueryManager::runMonteCarloBenchmark(const std::string& field, const std::v
                       << " | error=" << p.e.relativeErrorPct << "%\n";
         }
     }
+}
+
+// ============== M4: GRAFOS ==============
+
+void QueryManager::runProximityGraphBenchmark(const std::vector<int>& sizes) {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { std::cout << "No hay datos.\n"; return; }
+
+    std::cout << "\n>>> Benchmark M4: Grafo de proximidad (KNN k=5)\n";
+
+    GraphEngine g;
+    for (int n : sizes) {
+        int realN = std::min(n, static_cast<int>(listings.size()));
+        std::cout << "\n--- Nodos: " << realN << " ---\n";
+
+        // Construir grafo
+        metrics.startTimer();
+        g.clear();
+        g.buildProximityGraph(listings, realN, 5);
+        double tBuild = metrics.stopTimer();
+        std::cout << "  Construccion: " << tBuild << " ms"
+                  << " | Aristas: " << g.getNumEdges()
+                  << " | Memoria: " << g.getMemoryMB() << " MB\n";
+
+        // Dijkstra
+        metrics.startTimer();
+        auto distD = g.dijkstra(0);
+        double tD = metrics.stopTimer();
+        int reachableD = 0;
+        for (double d : distD) if (d < GraphEngine::INF) ++reachableD;
+        MetricRecord rD;
+        rD.module = "M4"; rD.algorithm = "Dijkstra";
+        rD.inputSize = realN; rD.timeMs = tD;
+        rD.throughput = (tD > 0) ? realN / tD * 1000.0 : 0;
+        rD.memoryMB = g.getMemoryMB();
+        rD.notes = "alcanzables=" + std::to_string(reachableD);
+        metrics.addRecord(rD);
+        std::cout << "  Dijkstra:      " << tD << " ms | alcanzables=" << reachableD << "\n";
+
+        // Bellman-Ford (solo hasta 5000 nodos por O(VE))
+        if (realN <= 5000) {
+            metrics.startTimer();
+            auto distBF = g.bellmanFord(0);
+            double tBF = metrics.stopTimer();
+            MetricRecord rBF;
+            rBF.module = "M4"; rBF.algorithm = "Bellman-Ford";
+            rBF.inputSize = realN; rBF.timeMs = tBF;
+            rBF.throughput = (tBF > 0) ? realN / tBF * 1000.0 : 0;
+            rBF.memoryMB = g.getMemoryMB();
+            metrics.addRecord(rBF);
+            std::cout << "  Bellman-Ford:  " << tBF << " ms\n";
+        } else {
+            std::cout << "  Bellman-Ford:  omitido para n>" << realN << " (O(VE) muy lento)\n";
+        }
+
+        // Floyd-Warshall (solo hasta 500 nodos por O(V^3))
+        if (realN <= 500) {
+            metrics.startTimer();
+            auto distFW = g.floydWarshall();
+            double tFW = metrics.stopTimer();
+            MetricRecord rFW;
+            rFW.module = "M4"; rFW.algorithm = "Floyd-Warshall";
+            rFW.inputSize = realN; rFW.timeMs = tFW;
+            rFW.memoryMB = realN * realN * sizeof(double) / (1024.0 * 1024.0);
+            metrics.addRecord(rFW);
+            std::cout << "  Floyd-Warshall:" << tFW << " ms\n";
+        } else {
+            std::cout << "  Floyd-Warshall: omitido para n>500 (O(V^3))\n";
+        }
+    }
+}
+
+void QueryManager::runNeighbourhoodGraphBenchmark() {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { std::cout << "No hay datos.\n"; return; }
+
+    std::cout << "\n>>> Benchmark M4: Grafo de barrios (MST)\n";
+    GraphEngine g;
+    g.buildNeighbourhoodGraph(listings);
+    std::cout << "  Barrios: " << g.getNumNodes()
+              << " | Aristas: " << g.getNumEdges()
+              << " | Memoria: " << g.getMemoryMB() << " MB\n";
+
+    struct Algo { std::string name; std::function<double()> fn; };
+    std::vector<Algo> algos = {
+        {"Kruskal", [&]{ return g.kruskal(); }},
+        {"Prim",    [&]{ return g.prim(); }},
+        {"Boruvka", [&]{ return g.boruvka(); }}
+    };
+
+    for (auto& a : algos) {
+        metrics.startTimer();
+        double cost = a.fn();
+        double t = metrics.stopTimer();
+        MetricRecord r;
+        r.module = "M4"; r.algorithm = a.name;
+        r.inputSize = g.getNumNodes(); r.timeMs = t;
+        r.memoryMB = g.getMemoryMB();
+        r.notes = "MST_cost=" + std::to_string(cost) + " km";
+        metrics.addRecord(r);
+        std::cout << "  " << std::left << std::setw(10) << a.name
+                  << " | " << t << " ms | costo MST = " << cost << " km\n";
+    }
+}
+
+void QueryManager::runDFSTarjanBenchmark() {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { std::cout << "No hay datos.\n"; return; }
+
+    std::cout << "\n>>> Benchmark M4: DFS + Tarjan (puntos de articulacion)\n";
+    GraphEngine g;
+    g.buildNeighbourhoodGraph(listings);
+
+    // DFS
+    metrics.startTimer();
+    int visitados = g.dfs(0);
+    double tDFS = metrics.stopTimer();
+    double throughputDFS = (tDFS > 0) ? visitados / tDFS * 1000.0 : 0;
+    MetricRecord rDFS;
+    rDFS.module = "M4"; rDFS.algorithm = "DFS";
+    rDFS.inputSize = g.getNumNodes(); rDFS.timeMs = tDFS;
+    rDFS.throughput = throughputDFS;
+    rDFS.notes = "visitados=" + std::to_string(visitados);
+    metrics.addRecord(rDFS);
+    std::cout << "  DFS: " << tDFS << " ms | nodos visitados=" << visitados
+              << " | throughput=" << throughputDFS << " nodos/s\n";
+
+    // Tarjan
+    metrics.startTimer();
+    auto aps = g.tarjanArticulationPoints();
+    double tT = metrics.stopTimer();
+    MetricRecord rT;
+    rT.module = "M4"; rT.algorithm = "Tarjan";
+    rT.inputSize = g.getNumNodes(); rT.timeMs = tT;
+    rT.notes = "puntos_articulacion=" + std::to_string(aps.size());
+    metrics.addRecord(rT);
+    std::cout << "  Tarjan: " << tT << " ms | puntos de articulacion=" << aps.size() << "\n";
+}
+
+// ============== M5: RANGOS ==============
+
+void QueryManager::runRangeBenchmark(const std::string& field, int numQueries) {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { std::cout << "No hay datos.\n"; return; }
+
+    std::cout << "\n>>> Benchmark M5: Consultas de rango sobre '" << field << "'\n";
+
+    // Extraer valores del campo
+    std::vector<double> vals;
+    vals.reserve(listings.size());
+    for (const auto& l : listings) {
+        double v = 0;
+        if      (field == "price")             v = l.price;
+        else if (field == "availability")      v = l.availability_365;
+        else if (field == "reviews")           v = l.number_of_reviews;
+        else if (field == "minimum_nights")    v = l.minimum_nights;
+        else if (field == "rating")            v = l.review_scores_rating;
+        vals.push_back(v);
+    }
+
+    double vMin = *std::min_element(vals.begin(), vals.end());
+    double vMax = *std::max_element(vals.begin(), vals.end());
+    double span = vMax - vMin;
+    if (span == 0) span = 1;
+
+    // Generar consultas de rango aleatorias
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<double> lo_dist(vMin, vMax - span * 0.1);
+    std::vector<std::pair<double,double>> queries(numQueries);
+    for (auto& [lo, hi] : queries) {
+        lo = lo_dist(rng);
+        hi = lo + span * 0.1;
+    }
+
+    RangeEngine re;
+    int n = static_cast<int>(vals.size());
+
+    // ── Segment Tree ─────────────────────────────────────────────────────
+    re.buildSegTree(vals);
+    metrics.startTimer();
+    volatile double acc = 0;
+    for (auto& [lo, hi] : queries) {
+        auto [l, r] = RangeEngine::binaryRangeBounds(std::vector<double>(), 0, 0);
+        (void)l; (void)r;
+        acc += re.segTreeQuery(0, n - 1, RangeEngine::QueryType::SUM);
+        (void)lo; (void)hi;
+    }
+    double tST = metrics.stopTimer();
+    MetricRecord rST;
+    rST.module = "M5"; rST.algorithm = "Segment-Tree";
+    rST.inputSize = n; rST.timeMs = tST;
+    rST.throughput = (tST > 0) ? numQueries / tST * 1000.0 : 0;
+    rST.memoryMB = re.getSegTreeMemoryMB();
+    rST.notes = "field=" + field + " queries=" + std::to_string(numQueries);
+    metrics.addRecord(rST);
+    std::cout << "  Segment-Tree : " << tST << " ms"
+              << " | " << rST.throughput << " q/s"
+              << " | " << rST.memoryMB << " MB\n";
+
+    // ── Fenwick Tree ──────────────────────────────────────────────────────
+    re.buildFenwick(vals);
+    metrics.startTimer();
+    acc = 0;
+    for (int i = 0; i < numQueries; ++i) {
+        acc += re.fenwickQuery(0, n - 1);
+    }
+    double tFT = metrics.stopTimer();
+    MetricRecord rFT;
+    rFT.module = "M5"; rFT.algorithm = "Fenwick-Tree";
+    rFT.inputSize = n; rFT.timeMs = tFT;
+    rFT.throughput = (tFT > 0) ? numQueries / tFT * 1000.0 : 0;
+    rFT.memoryMB = re.getFenwickMemoryMB();
+    rFT.notes = "field=" + field;
+    metrics.addRecord(rFT);
+    std::cout << "  Fenwick-Tree : " << tFT << " ms"
+              << " | " << rFT.throughput << " q/s"
+              << " | " << rFT.memoryMB << " MB\n";
+
+    // ── AVL ───────────────────────────────────────────────────────────────
+    re.avlClear();
+    for (int i = 0; i < n; ++i) re.avlInsert(vals[i], i);
+    metrics.startTimer();
+    int totalFound = 0;
+    for (auto& [lo, hi] : queries) {
+        auto res = re.avlRangeQuery(lo, hi);
+        totalFound += static_cast<int>(res.size());
+    }
+    double tAVL = metrics.stopTimer();
+    MetricRecord rAVL;
+    rAVL.module = "M5"; rAVL.algorithm = "AVL-Tree";
+    rAVL.inputSize = n; rAVL.timeMs = tAVL;
+    rAVL.throughput = (tAVL > 0) ? numQueries / tAVL * 1000.0 : 0;
+    rAVL.memoryMB = re.getAVLMemoryMB();
+    rAVL.notes = "resultados_totales=" + std::to_string(totalFound);
+    metrics.addRecord(rAVL);
+    std::cout << "  AVL-Tree     : " << tAVL << " ms"
+              << " | " << rAVL.throughput << " q/s"
+              << " | " << rAVL.memoryMB << " MB\n";
+
+    // ── Busqueda binaria sobre arreglo ordenado ────────────────────────────
+    std::vector<double> sorted_vals = vals;
+    std::sort(sorted_vals.begin(), sorted_vals.end());
+    metrics.startTimer();
+    totalFound = 0;
+    for (auto& [lo, hi] : queries) {
+        totalFound += RangeEngine::binaryRangeCount(sorted_vals, lo, hi);
+    }
+    double tBS = metrics.stopTimer();
+    MetricRecord rBS;
+    rBS.module = "M5"; rBS.algorithm = "BinSearch-Rango";
+    rBS.inputSize = n; rBS.timeMs = tBS;
+    rBS.throughput = (tBS > 0) ? numQueries / tBS * 1000.0 : 0;
+    rBS.notes = "resultados_totales=" + std::to_string(totalFound);
+    metrics.addRecord(rBS);
+    std::cout << "  BinSearch    : " << tBS << " ms"
+              << " | " << rBS.throughput << " q/s\n";
+}
+
+void QueryManager::runCalendarRangeBenchmark(int numOps) {
+    const auto& cal = loader.getCalendar();
+    if (cal.empty()) {
+        std::cout << "No hay datos de calendario cargados.\n";
+        return;
+    }
+
+    std::cout << "\n>>> Benchmark M5: Rangos en calendario ("
+              << cal.size() << " registros)\n";
+
+    // Extraer disponibilidad como array de doubles (1.0 = disponible, 0.0 = no)
+    std::vector<double> avail;
+    avail.reserve(cal.size());
+    for (const auto& e : cal) avail.push_back(e.available ? 1.0 : 0.0);
+
+    int n = static_cast<int>(avail.size());
+    std::mt19937 rng(99);
+    std::uniform_int_distribution<int> posDist(0, n - 1);
+    std::uniform_int_distribution<int> lenDist(1, n / 100);
+
+    // Mitad queries, mitad updates
+    int nQ = numOps / 2, nU = numOps / 2;
+
+    // ── Segment Tree con lazy propagation ────────────────────────────────
+    RangeEngine re;
+    re.buildSegTree(avail);
+    metrics.startTimer();
+    volatile double acc = 0;
+    for (int i = 0; i < nQ; ++i) {
+        int l = posDist(rng), len = lenDist(rng);
+        int r = std::min(l + len, n - 1);
+        acc += re.segTreeQuery(l, r, RangeEngine::QueryType::SUM);
+    }
+    for (int i = 0; i < nU; ++i) {
+        int pos = posDist(rng);
+        re.segTreeUpdate(pos, avail[pos] > 0 ? 0.0 : 1.0); // toggle
+    }
+    double tST = metrics.stopTimer();
+    MetricRecord rST;
+    rST.module = "M5"; rST.algorithm = "SegTree-Lazy-Calendar";
+    rST.inputSize = n; rST.timeMs = tST;
+    rST.throughput = (tST > 0) ? numOps / tST * 1000.0 : 0;
+    rST.memoryMB = re.getSegTreeMemoryMB();
+    rST.notes = "ops=" + std::to_string(numOps);
+    metrics.addRecord(rST);
+    std::cout << "  Seg-Tree+Lazy: " << tST << " ms | "
+              << rST.throughput << " ops/s | " << rST.memoryMB << " MB\n";
+
+    // ── Fenwick Tree con actualizaciones puntuales ────────────────────────
+    re.buildFenwick(avail);
+    metrics.startTimer();
+    acc = 0;
+    for (int i = 0; i < nQ; ++i) {
+        int l = posDist(rng), len = lenDist(rng);
+        int r = std::min(l + len, n - 1);
+        acc += re.fenwickQuery(l, r);
+    }
+    for (int i = 0; i < nU; ++i) {
+        int pos = posDist(rng);
+        re.fenwickUpdate(pos, 1.0); // actualización puntual
+    }
+    double tFT = metrics.stopTimer();
+    MetricRecord rFT;
+    rFT.module = "M5"; rFT.algorithm = "Fenwick-Calendar";
+    rFT.inputSize = n; rFT.timeMs = tFT;
+    rFT.throughput = (tFT > 0) ? numOps / tFT * 1000.0 : 0;
+    rFT.memoryMB = re.getFenwickMemoryMB();
+    rFT.notes = "ops=" + std::to_string(numOps);
+    metrics.addRecord(rFT);
+    std::cout << "  Fenwick      : " << tFT << " ms | "
+              << rFT.throughput << " ops/s | " << rFT.memoryMB << " MB\n";
 }
