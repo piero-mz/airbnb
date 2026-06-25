@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <set>
+using namespace std;
 
 std::string TextSearchEngine::toLower(const std::string& s) {
     std::string r = s;

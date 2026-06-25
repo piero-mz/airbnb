@@ -19,6 +19,8 @@ private:
     void showM3Menu() const;
     void showM4Menu() const;
     void showM5Menu() const;
+    void showM6Menu() const;
+    void showM7Menu() const;
 
     // Acciones
     void loadCityData();
@@ -27,6 +29,8 @@ private:
     void runModuleM3();
     void runModuleM4();
     void runModuleM5();
+    void runModuleM6();
+    void runModuleM7();
     void exportResults();
     void showMetrics();
 

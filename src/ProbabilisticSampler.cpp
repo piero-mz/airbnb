@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numeric>
 #include <algorithm>
+using namespace std;
 
 double ProbabilisticSampler::extractField(const Listing& l, const std::string& field) {
     if (field == "price")  return l.price;

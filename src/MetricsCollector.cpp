@@ -3,6 +3,8 @@
 #include <fstream>
 #include <iomanip>
 #include <cmath>
+using namespace std;
+using namespace std::chrono;
 
 MetricsCollector::MetricsCollector() : timerRunning(false) {}
 

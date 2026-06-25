@@ -1,6 +1,7 @@
 #include "HashIndex.h"
 #include <cmath>
 #include <random>
+using namespace std;
 
 bool HashIndex::isPrime(int n) const {
     if (n < 2) return false;

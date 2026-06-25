@@ -4,6 +4,7 @@
 #include <random>
 #include <algorithm>
 #include <functional>
+using namespace std;
 QueryManager::QueryManager(DataLoader& dl, MetricsCollector& mc)
     : loader(dl), metrics(mc) {}
 
@@ -671,4 +672,194 @@ void QueryManager::runCalendarRangeBenchmark(int numOps) {
     metrics.addRecord(rFT);
     std::cout << "  Fenwick      : " << tFT << " ms | "
               << rFT.throughput << " ops/s | " << rFT.memoryMB << " MB\n";
+}
+
+
+// ════════ M6: HEURÍSTICAS ════════
+
+void QueryManager::runKnapsackBenchmark(const string& wField, const string& vField,
+                                         int capacity, const vector<int>& sizes) {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { cout << "No hay datos.\n"; return; }
+
+    cout << "\n>>> M6 Knapsack | peso=" << wField << " valor=" << vField
+         << " capacidad=" << capacity << "\n";
+
+    auto rec = [&](const string& algo, int n, double t, const string& notes) {
+        MetricRecord r; r.module="M6"; r.algorithm=algo;
+        r.inputSize=n; r.timeMs=t; r.notes=notes;
+        metrics.addRecord(r);
+    };
+
+    for (int n : sizes) {
+        int realN = min(n, (int)listings.size());
+        cout << "\n--- Items: " << realN << " ---\n";
+        auto items = HeuristicEngine::toItems(listings, wField, vField, realN);
+        if (items.empty()) { cout << "  Sin items validos.\n"; continue; }
+
+        double dpOpt = 0;
+
+        auto g = HeuristicEngine::greedyKnapsack(items, capacity);
+        rec("Greedy-Knapsack", realN, g.timeMs,
+            "valor="+to_string(g.totalValue)+" items="+to_string(g.selected.size()));
+        cout << "  Greedy      : " << g.timeMs << " ms | valor=" << fixed << setprecision(2)
+             << g.totalValue << " | items=" << g.selected.size() << "\n";
+
+        if (realN <= 2000) {
+            auto d = HeuristicEngine::knapsack01DP(items, capacity);
+            dpOpt = d.totalValue;
+            rec("Knapsack-DP", realN, d.timeMs,
+                "valor="+to_string(d.totalValue)+" OPTIMO");
+            cout << "  DP (exacto) : " << d.timeMs << " ms | valor=" << d.totalValue
+                 << " | items=" << d.selected.size() << " [OPTIMO]\n";
+        } else cout << "  DP (exacto) : omitido n>" << realN << "\n";
+
+        if (realN <= 25) {
+            auto b = HeuristicEngine::backtrackingKnapsack(items, capacity);
+            rec("Backtracking", realN, b.timeMs, "valor="+to_string(b.totalValue));
+            cout << "  Backtracking: " << b.timeMs << " ms | valor=" << b.totalValue
+                 << " | items=" << b.selected.size() << "\n";
+        } else cout << "  Backtracking: omitido n>25\n";
+
+        if (realN <= 500) {
+            auto bb = HeuristicEngine::branchAndBound(items, capacity);
+            double q = dpOpt > 0 ? HeuristicEngine::solutionQuality(bb, dpOpt)*100.0 : 0;
+            rec("Branch-Bound", realN, bb.timeMs,
+                "valor="+to_string(bb.totalValue)+" calidad="+to_string(q)+"%");
+            cout << "  Branch&Bound: " << bb.timeMs << " ms | valor=" << bb.totalValue
+                 << " | items=" << bb.selected.size();
+            if (q > 0) cout << " | calidad=" << fixed << setprecision(1) << q << "%";
+            cout << "\n";
+        } else cout << "  Branch&Bound: omitido n>500\n";
+    }
+}
+
+void QueryManager::runSetCoverBenchmark() {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { cout << "No hay datos.\n"; return; }
+    cout << "\n>>> M6 Set Cover (barrios > room_types)\n";
+    metrics.startTimer();
+    auto result = HeuristicEngine::greedySetCover(listings);
+    double t = metrics.stopTimer();
+    MetricRecord r; r.module="M6"; r.algorithm="Set-Cover";
+    r.inputSize=(int)listings.size(); r.timeMs=t;
+    r.notes="barrios="+to_string(result.size());
+    metrics.addRecord(r);
+    cout << "  Tiempo: " << t << " ms\n";
+    cout << "  Barrios para cubrir todos los room_types: " << result.size() << "\n";
+    for (const auto& b : result) cout << "    - " << b << "\n";
+}
+
+void QueryManager::runVertexCoverBenchmark() {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { cout << "No hay datos.\n"; return; }
+    cout << "\n>>> M6 Vertex Cover (grafo de barrios)\n";
+    GraphEngine g; g.buildNeighbourhoodGraph(listings);
+    int n = g.getNumNodes();
+    vector<pair<int,int>> edges;
+    for (int i = 0; i < n; ++i)
+        for (int j = i+1; j < n; ++j) edges.push_back({i,j});
+    metrics.startTimer();
+    auto cover = HeuristicEngine::greedyVertexCover(n, edges);
+    double t = metrics.stopTimer();
+    MetricRecord r; r.module="M6"; r.algorithm="Vertex-Cover";
+    r.inputSize=n; r.timeMs=t;
+    r.notes="cubiertos="+to_string(cover.size())+" ratio="+to_string((double)cover.size()/n);
+    metrics.addRecord(r);
+    cout << "  Tiempo: " << t << " ms | nodos=" << n
+         << " | cubiertos=" << cover.size()
+         << " (" << fixed << setprecision(1) << (double)cover.size()/n*100 << "%)\n";
+    const auto& nodes = g.getNodes();
+    for (int idx : cover)
+        if (idx < (int)nodes.size()) cout << "    - " << nodes[idx].label << "\n";
+}
+
+// ════════ M7: BÚSQUEDA ESPACIAL ════════
+
+void QueryManager::runKDTreeBenchmark(const vector<int>& kValues) {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { cout << "No hay datos.\n"; return; }
+    cout << "\n>>> M7 KD-Tree + KNN\n";
+
+    SpatialEngine sp;
+    metrics.startTimer(); sp.build(listings); double tBuild = metrics.stopTimer();
+    cout << "  Build: " << tBuild << " ms | nodos=" << sp.getSize()
+         << " | mem=" << sp.getMemoryMB() << " MB\n";
+    MetricRecord rb; rb.module="M7"; rb.algorithm="KD-Tree-Build";
+    rb.inputSize=sp.getSize(); rb.timeMs=tBuild; rb.memoryMB=sp.getMemoryMB();
+    metrics.addRecord(rb);
+
+    double qLat=-34.6037, qLon=-58.3816;
+    cout << "  Consulta: (" << qLat << ", " << qLon << ")\n";
+    for (int k : kValues) {
+        metrics.startTimer();
+        auto res = sp.knn(qLat, qLon, k);
+        double t = metrics.stopTimer();
+        MetricRecord r; r.module="M7"; r.algorithm="KNN-k"+to_string(k);
+        r.inputSize=sp.getSize(); r.timeMs=t;
+        r.notes="k="+to_string(k)+(res.empty()?"":"  1o="+res[0].name);
+        metrics.addRecord(r);
+        cout << "  KNN k=" << left << setw(4) << k << " | " << t << " ms";
+        if (!res.empty())
+            cout << " | 1o: " << res[0].name
+                 << " (" << fixed << setprecision(3) << res[0].distKm << " km)";
+        cout << "\n";
+    }
+}
+
+void QueryManager::runRangeSearchBenchmark(const vector<double>& radii) {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { cout << "No hay datos.\n"; return; }
+    cout << "\n>>> M7 Busqueda por radio\n";
+    SpatialEngine sp; sp.build(listings);
+    double qLat=-34.6037, qLon=-58.3816;
+    for (double rad : radii) {
+        metrics.startTimer();
+        auto res = sp.rangeSearch(qLat, qLon, rad);
+        double t = metrics.stopTimer();
+        MetricRecord r; r.module="M7"; r.algorithm="RangeSearch";
+        r.inputSize=sp.getSize(); r.timeMs=t;
+        r.throughput = t > 0 ? (double)res.size()/t*1000.0 : 0;
+        r.notes="radio="+to_string(rad)+"km encontrados="+to_string(res.size());
+        metrics.addRecord(r);
+        cout << "  Radio " << setw(6) << rad << " km | " << t
+             << " ms | encontrados=" << res.size() << "\n";
+    }
+}
+
+void QueryManager::runConvexHullBenchmark() {
+    const auto& listings = loader.getListings();
+    if (listings.empty()) { cout << "No hay datos.\n"; return; }
+    cout << "\n>>> M7 Convex Hull (Graham Scan)\n";
+
+    metrics.startTimer();
+    auto hAll = SpatialEngine::convexHullAll(listings);
+    double tAll = metrics.stopTimer();
+    MetricRecord ra; ra.module="M7"; ra.algorithm="ConvexHull-All";
+    ra.inputSize=(int)listings.size(); ra.timeMs=tAll;
+    ra.notes="vertices="+to_string(hAll.hull.size())+" peri="+to_string(hAll.perimeterKm)+"km";
+    metrics.addRecord(ra);
+    cout << "  Hull total | " << tAll << " ms | vertices=" << hAll.hull.size()
+         << " | perimetro=" << fixed << setprecision(2) << hAll.perimeterKm << " km\n";
+
+    map<string,int> cnt;
+    for (const auto& l : listings) if (!l.neighbourhood.empty()) cnt[l.neighbourhood]++;
+    vector<pair<int,string>> sorted;
+    for (const auto& [b,c] : cnt) sorted.push_back({c,b});
+    sort(sorted.rbegin(), sorted.rend());
+
+    cout << "\n  Hull por barrio (top 5):\n";
+    for (int i = 0; i < min(5,(int)sorted.size()); ++i) {
+        const auto& [c, barrio] = sorted[i];
+        metrics.startTimer();
+        auto h = SpatialEngine::convexHull(listings, barrio);
+        double t = metrics.stopTimer();
+        MetricRecord r; r.module="M7"; r.algorithm="ConvexHull-Barrio";
+        r.inputSize=c; r.timeMs=t;
+        r.notes="barrio="+barrio+" verts="+to_string(h.hull.size());
+        metrics.addRecord(r);
+        cout << "  " << left << setw(28) << barrio
+             << " | " << c << " listings | " << t << " ms"
+             << " | " << h.hull.size() << " verts | " << h.perimeterKm << " km\n";
+    }
 }

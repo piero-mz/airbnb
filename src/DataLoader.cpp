@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <unordered_map>
 #include <cctype>
+using namespace std;
 
 DataLoader::DataLoader() : currentCity(City::BUENOS_AIRES) {}
 

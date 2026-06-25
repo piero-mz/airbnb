@@ -2,6 +2,7 @@
 #include <iostream>
 #include <limits>
 #include <fstream>
+using namespace std;
 
 ConsoleUI::ConsoleUI(DataLoader& dl, QueryManager& qm, MetricsCollector& mc)
     : loader(dl), manager(qm), metrics(mc) {}
@@ -29,19 +30,21 @@ std::string ConsoleUI::readString(const std::string& prompt) {
 }
 
 void ConsoleUI::showMainMenu() const {
-    std::cout << "\n========================================\n";
-    std::cout << " SISTEMA DE ANALISIS AIRBNB - Avance 2\n";
-    std::cout << "========================================\n";
-    std::cout << " 1. Cargar dataset (elegir ciudad)\n";
-    std::cout << " 2. Ejecutar Modulo M1 (Ordenamiento y Ranking)\n";
-    std::cout << " 3. Ejecutar Modulo M2 (Busqueda Textual)\n";
-    std::cout << " 4. Ejecutar Modulo M3 (Muestreo Probabilistico)\n";
-    std::cout << " 5. Ejecutar Modulo M4 (Busqueda en Grafos)\n";
-    std::cout << " 6. Ejecutar Modulo M5 (Busqueda por Rangos)\n";
-    std::cout << " 7. Ver resumen de metricas recolectadas\n";
-    std::cout << " 8. Exportar metricas (CSV / JSON)\n";
-    std::cout << " 0. Salir\n";
-    std::cout << "----------------------------------------\n";
+    cout << "\n========================================\n";
+    cout << " SISTEMA DE ANALISIS AIRBNB - Avance 3\n";
+    cout << "========================================\n";
+    cout << " 1. Cargar dataset (elegir ciudad)\n";
+    cout << " 2. Ejecutar Modulo M1 (Ordenamiento y Ranking)\n";
+    cout << " 3. Ejecutar Modulo M2 (Busqueda Textual)\n";
+    cout << " 4. Ejecutar Modulo M3 (Muestreo Probabilistico)\n";
+    cout << " 5. Ejecutar Modulo M4 (Busqueda en Grafos)\n";
+    cout << " 6. Ejecutar Modulo M5 (Busqueda por Rangos)\n";
+    cout << " 7. Ejecutar Modulo M6 (Busqueda Heuristica)\n";
+    cout << " 8. Ejecutar Modulo M7 (Busqueda Espacial)\n";
+    cout << " 9. Ver resumen de metricas recolectadas\n";
+    cout << "10. Exportar metricas (CSV / JSON)\n";
+    cout << " 0. Salir\n";
+    cout << "----------------------------------------\n";
 }
 
 void ConsoleUI::showCityMenu() const {
@@ -294,7 +297,7 @@ void ConsoleUI::exportResults() {
 void ConsoleUI::run() {
     while (true) {
         showMainMenu();
-        int op = readInt("Opcion: ", 0, 8);
+        int op = readInt("Opcion: ", 0, 10);
         switch (op) {
             case 1: loadCityData();   break;
             case 2: runModuleM1();    break;
@@ -302,11 +305,58 @@ void ConsoleUI::run() {
             case 4: runModuleM3();    break;
             case 5: runModuleM4();    break;
             case 6: runModuleM5();    break;
-            case 7: showMetrics();    break;
-            case 8: exportResults();  break;
+            case 7: runModuleM6();    break;
+            case 8: runModuleM7();    break;
+            case 9: showMetrics();    break;
+            case 10: exportResults();  break;
             case 0:
                 std::cout << "\nFin del programa. Hasta luego.\n";
                 return;
         }
     }
+}
+
+void ConsoleUI::showM6Menu() const {
+    cout << "\n--- Modulo M6: Busqueda Heuristica ---\n";
+    cout << " 1. Knapsack: Greedy / DP / Backtracking / Branch&Bound\n";
+    cout << " 2. Set Cover: barrios que cubren todos los room_types\n";
+    cout << " 3. Vertex Cover: cubrimiento minimo del grafo de barrios\n";
+    cout << " 0. Volver\n";
+}
+
+void ConsoleUI::showM7Menu() const {
+    cout << "\n--- Modulo M7: Busqueda Espacial ---\n";
+    cout << " 1. KD-Tree + KNN (K vecinos mas cercanos)\n";
+    cout << " 2. Busqueda por radio (range search)\n";
+    cout << " 3. Convex Hull de barrios (Graham Scan)\n";
+    cout << " 0. Volver\n";
+}
+
+void ConsoleUI::runModuleM6() {
+    if (loader.getListings().empty()) { cout << "Primero cargue un dataset.\n"; return; }
+    showM6Menu();
+    int op = readInt("Opcion: ", 0, 3);
+    if (op == 0) return;
+    if (op == 1) {
+        cout << "\nCampo de peso:\n 1. minimum_nights\n 2. price\n";
+        string wf = readInt("Opcion: ", 1, 2) == 1 ? "minimum_nights" : "price";
+        cout << "\nCampo de valor:\n 1. rating\n 2. number_of_reviews\n";
+        string vf = readInt("Opcion: ", 1, 2) == 1 ? "rating" : "reviews";
+        int cap = readInt("Capacidad (ej. 30 noches, 500 precio): ", 1, 9999);
+        manager.runKnapsackBenchmark(wf, vf, cap, {20, 100, 500, 1000});
+    } else if (op == 2) {
+        manager.runSetCoverBenchmark();
+    } else if (op == 3) {
+        manager.runVertexCoverBenchmark();
+    }
+}
+
+void ConsoleUI::runModuleM7() {
+    if (loader.getListings().empty()) { cout << "Primero cargue un dataset.\n"; return; }
+    showM7Menu();
+    int op = readInt("Opcion: ", 0, 3);
+    if (op == 0) return;
+    if      (op == 1) manager.runKDTreeBenchmark({1, 5, 10, 50});
+    else if (op == 2) manager.runRangeSearchBenchmark({0.5, 1.0, 2.0, 5.0, 10.0});
+    else if (op == 3) manager.runConvexHullBenchmark();
 }

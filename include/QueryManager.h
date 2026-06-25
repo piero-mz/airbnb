@@ -9,6 +9,8 @@
 #include "MetricsCollector.h"
 #include "GraphEngine.h"
 #include "RangeEngine.h"
+#include "HeuristicEngine.h"
+#include "SpatialEngine.h"
 #include <memory>
 
 class QueryManager {
@@ -42,6 +44,17 @@ public:
     // --- M5: Rangos ---
     void runRangeBenchmark(const std::string& field, int numQueries);
     void runCalendarRangeBenchmark(int numOps);
+
+    // M6
+    void runKnapsackBenchmark(const std::string& wField, const std::string& vField,
+                              int capacity, const std::vector<int>& sizes);
+    void runSetCoverBenchmark();
+    void runVertexCoverBenchmark();
+
+    // M7
+    void runKDTreeBenchmark(const std::vector<int>& kValues);
+    void runRangeSearchBenchmark(const std::vector<double>& radii);
+    void runConvexHullBenchmark();
 };
 
 #endif

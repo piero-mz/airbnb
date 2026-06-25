@@ -1,6 +1,7 @@
 #include "Listing.h"
 #include <sstream>
 #include <iomanip>
+using namespace std;
 
 Listing::Listing()
     : id(0), name(""), host_id(0), host_name(""), neighbourhood(""),

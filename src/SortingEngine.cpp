@@ -1,6 +1,7 @@
 #include "SortingEngine.h"
 #include <algorithm>
 #include <cmath>
+using namespace std;
 
 double SortingEngine::getValue(const Listing& l, SortField field) {
     switch (field) {

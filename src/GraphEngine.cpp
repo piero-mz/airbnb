@@ -6,6 +6,7 @@
 #include <map>
 #include <stack>
 #include <iostream>
+using namespace std;
 
 // ── Constante pi ─────────────────────────────────────────────────────────────
 static const double PI = 3.14159265358979323846;

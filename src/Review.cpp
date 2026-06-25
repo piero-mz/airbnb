@@ -1,5 +1,6 @@
 #include "Review.h"
 #include <iostream>
+using namespace std;
 
 Review::Review()
     : listing_id(0), id(0), date(""), reviewer_id(0),

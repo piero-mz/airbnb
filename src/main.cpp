@@ -10,6 +10,7 @@
 #include "QueryManager.h"
 #include <filesystem>
 #include <iostream>
+using namespace std;
 
 int main() {
   std::cout << "===================================================\n";
